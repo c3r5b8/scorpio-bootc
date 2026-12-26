@@ -1,0 +1,28 @@
+<configuration version="37">
+    <folder id="notes" label="notes" path="~/docs/notes" type="sendreceive">
+        <device id="NMOAFEJ-JQQ3GP6-BXQHPFR-KKTNQJM-EGBEXQ2-RGSMKHA-OREPZKU-R5BH4Q2"></device>
+        <device id="BWOM2WU-ZRTTBHK-XOP4L4W-SFKKH7W-JMZGCR3-VQANVTU-QKHRWVQ-G2OMZQQ"></device>
+        <device id="DARR3YD-Z3FLLZI-6DLRNKW-AZZHC6C-GZNVNUC-WGX7S4V-OGQ356A-BUXRKA3"></device>
+        <device id="QH3E5AJ-KS6U7QT-SGTVYOA-SQKVTKB-IV26TWG-WKUXQFT-WAAKG7K-SUBEKAU"></device>
+        <device id="BF6Q5ZI-7YR64WX-OSA4YYG-YG36GLC-M5N4I5L-NUFYW5L-MT2AA3G-L7ZMXQD"></device>
+    </folder>
+    <device id="NMOAFEJ-JQQ3GP6-BXQHPFR-KKTNQJM-EGBEXQ2-RGSMKHA-OREPZKU-R5BH4Q2" name="shaula">
+        <address>dynamic</address>
+    </device>
+    <device id="BWOM2WU-ZRTTBHK-XOP4L4W-SFKKH7W-JMZGCR3-VQANVTU-QKHRWVQ-G2OMZQQ" name="sargas">
+        <address>dynamic</address>
+    </device>
+    <device id="DARR3YD-Z3FLLZI-6DLRNKW-AZZHC6C-GZNVNUC-WGX7S4V-OGQ356A-BUXRKA3" name="antares">
+        <address>dynamic</address>
+    </device>
+    <device id="QH3E5AJ-KS6U7QT-SGTVYOA-SQKVTKB-IV26TWG-WKUXQFT-WAAKG7K-SUBEKAU" name="acrab">
+        <address>dynamic</address>
+    </device>
+    <device id="BF6Q5ZI-7YR64WX-OSA4YYG-YG36GLC-M5N4I5L-NUFYW5L-MT2AA3G-L7ZMXQD" name="mustang">
+        <address>dynamic</address>
+    </device>
+    <options>
+        <localAnnounceEnabled>true</localAnnounceEnabled>
+        <urAccepted>-1</urAccepted>
+    </options>
+</configuration>

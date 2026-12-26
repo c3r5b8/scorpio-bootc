@@ -1,0 +1,6 @@
+[remmina]
+name=shaula
+protocol=SFTP
+server=shaula
+username=c3r5b8
+ssh_port=22

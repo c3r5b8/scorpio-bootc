@@ -1,0 +1,6 @@
+[remmina]
+name=acrab
+protocol=SFTP
+server=acrab
+username=c3r5b8
+ssh_port=22

@@ -1,0 +1,7 @@
+[Daemon]
+LockOnStart=true
+Timeout=2
+
+[Greeter][Wallpaper][org.kde.image][General]
+Image=file:///home/c3r5b8/.local/share/wallpapers/Greens/
+PreviewImage=file:///home/c3r5b8/.local/share/wallpapers/Greens/

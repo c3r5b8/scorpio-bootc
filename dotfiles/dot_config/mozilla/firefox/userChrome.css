@@ -1,0 +1,19 @@
+:root {
+  --tab-border-radius: 3px !important;
+  --toolbarbutton-border-radius: 3px !important;
+  --urlbar-border-radius: 3px !important;
+  --border-radius-small: 2px !important;
+  --border-radius-medium: 3px !important;
+  --border-radius-large: 4px !important;
+  --arrowpanel-border-radius: 4px !important;
+  --menuitem-border-radius: 2px !important;
+  --tab-min-height: 30px !important;
+}
+.tab-background {
+  border-radius: 3px !important;
+  margin-block: 2px !important;
+}
+#urlbar-background,
+#searchbar {
+  border-radius: 3px !important;
+}

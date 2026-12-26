@@ -1,0 +1,41 @@
+{{- if lookPath "firefox" -}}
+#!/usr/bin/env bash
+# user.js hash: {{ include "dot_config/mozilla/firefox/user.js" | sha256sum }}
+# userChrome.css hash: {{ include "dot_config/mozilla/firefox/userChrome.css" | sha256sum }}
+set -euo pipefail
+
+src="$HOME/.config/mozilla/firefox/user.js"
+css="$HOME/.config/mozilla/firefox/userChrome.css"
+
+find_base() {
+    for d in "$HOME/.config/mozilla/firefox" "$HOME/.mozilla/firefox"; do
+        if [[ -f "$d/profiles.ini" ]]; then
+            printf '%s\n' "$d"
+            return 0
+        fi
+    done
+    return 1
+}
+
+if ! base="$(find_base)"; then
+    timeout 15 firefox --headless >/dev/null 2>&1 || true
+    base="$(find_base)" || exit 0
+fi
+ini="$base/profiles.ini"
+
+while IFS= read -r rel; do
+    dir="$base/$rel"
+    [[ -d $dir ]] || continue
+    if ! cmp -s "$src" "$dir/user.js"; then
+        cp "$src" "$dir/user.js"
+        echo "firefox user.js deployed to $rel"
+    fi
+    if [[ -f "$css" ]]; then
+        mkdir -p "$dir/chrome"
+        if ! cmp -s "$css" "$dir/chrome/userChrome.css"; then
+            cp "$css" "$dir/chrome/userChrome.css"
+            echo "firefox userChrome.css deployed to $rel"
+        fi
+    fi
+done < <(awk -F= '/^Path=/ {print $2}' "$ini")
+{{ end -}}
