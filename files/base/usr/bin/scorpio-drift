@@ -1,0 +1,235 @@
+#!/usr/bin/bash
+set -euo pipefail
+
+SHOW_ALL=0
+for arg in "$@"; do
+    case "$arg" in
+        --all)
+            SHOW_ALL=1
+            ;;
+        -h|--help)
+            cat <<'EOF'
+Usage: scorpio-drift [--all] [--help]
+
+Report files across the OS that are not from the image or declared config:
+  1. /etc changes (ostree admin config-diff, filtered by drift-etc.ignore)
+  2. /var/usrlocal and /var/opt contents
+  3. /var/roothome entries
+  4. /var/{lib,spool,srv,www} (depth 1) vs /usr/share/scorpio/var-baseline.txt
+  5. Flatpaks vs /usr/share/scorpio/flatpaks.list
+  6. Home directory (~/.local/bin, user systemd, autostart, .desktop, overrides, top-level)
+
+Options:
+  --all   Show ignored baseline/state entries as well
+  --help  Show this help message
+
+Exit status:
+  0  No undeclared drift found
+  1  One or more undeclared entries found
+EOF
+            exit 0
+            ;;
+        *)
+            echo "scorpio-drift: unknown option: $arg" >&2
+            exit 2
+            ;;
+    esac
+done
+
+ETC_IGNORE="/usr/lib/scorpio/drift-etc.ignore"
+HOME_IGNORE="/usr/lib/scorpio/drift-home.ignore"
+VAR_BASELINE="/usr/share/scorpio/var-baseline.txt"
+FLATPAK_LIST="/usr/share/scorpio/flatpaks.list"
+TARGET_USER="c3r5b8"
+TARGET_HOME="/var/home/${TARGET_USER}"
+[[ -d "$TARGET_HOME" ]] || TARGET_HOME="${HOME:-/var/home/${TARGET_USER}}"
+
+DRIFT=0
+section() {
+    printf '\n==> %s\n' "$1"
+}
+report() {
+    printf '  %s\n' "$1"
+    DRIFT=1
+}
+
+matches_ignore_file() {
+    local file="$1" value="$2" prefix="${3:-}" line
+    [[ -f "$file" ]] || return 1
+    while IFS= read -r line; do
+        [[ -z "$line" || "$line" == \#* ]] && continue
+        if [[ -n "$prefix" ]]; then
+            [[ "$line" == "${prefix}:"* ]] || continue
+            line="${line#"${prefix}":}"
+        fi
+        if [[ "$value" =~ $line ]]; then
+            return 0
+        fi
+    done < "$file"
+    return 1
+}
+
+# 1. /etc drift
+section "/etc (ostree admin config-diff)"
+if command -v ostree >/dev/null 2>&1 && [[ -f /run/ostree-booted ]]; then
+    if diff_out="$(ostree admin config-diff 2>/dev/null)"; then
+        while IFS= read -r line; do
+            [[ -z "$line" ]] && continue
+            rel="${line#?}"
+            rel="${rel#"${rel%%[![:space:]]*}"}"
+            if (( ! SHOW_ALL )) && matches_ignore_file "$ETC_IGNORE" "$rel"; then
+                continue
+            fi
+            report "$line"
+        done <<< "$diff_out"
+    else
+        printf '  (unable to read /etc diff — re-run with sudo)\n'
+    fi
+else
+    printf '  (skipped: not booted into an ostree deployment)\n'
+fi
+
+# 2. /var/usrlocal and /var/opt
+section "/var/usrlocal & /var/opt"
+if [[ -d /var/usrlocal ]]; then
+    while IFS= read -r p; do
+        report "$p"
+    done < <(find /var/usrlocal -mindepth 1 \( -type f -o -type l \) 2>/dev/null | sort)
+fi
+if [[ -d /var/opt ]]; then
+    while IFS= read -r p; do
+        report "$p"
+    done < <(find /var/opt -mindepth 1 -maxdepth 2 2>/dev/null | sort)
+fi
+
+# 3. /var/roothome
+section "/var/roothome"
+if [[ -d /var/roothome ]]; then
+    while IFS= read -r p; do
+        base="$(basename "$p")"
+        if (( ! SHOW_ALL )); then
+            case "$base" in
+                .bash_history|.bash_logout|.bash_profile|.bashrc|.cache|.cshrc|.lesshst|.local|.ssh|.tcshrc|buildinfo) continue ;;
+            esac
+        fi
+        report "$p"
+    done < <(find /var/roothome -mindepth 1 -maxdepth 1 2>/dev/null | sort)
+fi
+
+# 4. /var/{lib,spool,srv,www} vs image baseline
+section "/var/{lib,spool,srv,www} vs var-baseline.txt"
+if [[ -f "$VAR_BASELINE" ]]; then
+    current_var="$(
+        for d in /var/lib /var/spool /var/srv /var/www; do
+            if [[ -d "$d" ]]; then
+                find "$d" -mindepth 1 -maxdepth 1 -printf '%p\n' 2>/dev/null || true
+            fi
+        done | LC_ALL=C sort -u
+    )"
+    while IFS= read -r p; do
+        [[ -z "$p" ]] && continue
+        report "$p"
+    done < <(comm -23 <(printf '%s\n' "$current_var") <(LC_ALL=C sort -u "$VAR_BASELINE"))
+else
+    printf '  (skipped: %s missing)\n' "$VAR_BASELINE"
+fi
+
+# 5. Flatpaks vs declared list
+section "Flatpaks vs flatpaks.list"
+if command -v flatpak >/dev/null 2>&1 && [[ -f "$FLATPAK_LIST" ]]; then
+    installed_fp="$(flatpak list --app --columns=application 2>/dev/null | LC_ALL=C sort -u || true)"
+    declared_fp="$(grep -vE '^[[:space:]]*(#|$)' "$FLATPAK_LIST" | LC_ALL=C sort -u || true)"
+    while IFS= read -r app; do
+        [[ -z "$app" ]] && continue
+        report "extra: $app"
+    done < <(comm -23 <(printf '%s\n' "$installed_fp") <(printf '%s\n' "$declared_fp"))
+    while IFS= read -r app; do
+        [[ -z "$app" ]] && continue
+        report "missing: $app"
+    done < <(comm -13 <(printf '%s\n' "$installed_fp") <(printf '%s\n' "$declared_fp"))
+else
+    printf '  (skipped: flatpak or %s not present)\n' "$FLATPAK_LIST"
+fi
+
+# 6. $HOME
+section "Home (${TARGET_HOME})"
+if [[ -d "$TARGET_HOME" ]]; then
+    managed_list=""
+    run_chezmoi() {
+        if [[ $EUID -eq 0 && "$(id -un)" != "$TARGET_USER" ]] && id "$TARGET_USER" >/dev/null 2>&1; then
+            runuser -u "$TARGET_USER" -- env HOME="$TARGET_HOME" chezmoi "$@"
+        else
+            HOME="$TARGET_HOME" chezmoi "$@"
+        fi
+    }
+    is_managed_prefix() {
+        [[ -n "$managed_list" ]] || return 1
+        awk -v p="$1" '$0 == p || index($0, p "/") == 1 {found=1; exit} END {exit !found}' <<< "$managed_list"
+    }
+
+    if command -v chezmoi >/dev/null 2>&1; then
+        chezmoi_src="$(run_chezmoi source-path 2>/dev/null || true)"
+        if [[ -n "$chezmoi_src" && -d "$chezmoi_src" ]]; then
+            cz_status="$(run_chezmoi status --exclude=scripts 2>/dev/null || true)"
+            if [[ -n "$cz_status" ]]; then
+                while IFS= read -r line; do
+                    [[ -z "$line" ]] && continue
+                    report "chezmoi: $line"
+                done <<< "$cz_status"
+            fi
+            managed_list="$(run_chezmoi managed --path-style=relative 2>/dev/null | LC_ALL=C sort -u || true)"
+        fi
+    fi
+
+    for sub in ".local/bin" ".config/systemd/user" ".config/autostart" ".local/share/applications" ".local/share/flatpak/overrides"; do
+        dir="${TARGET_HOME}/${sub}"
+        [[ -d "$dir" ]] || continue
+        while IFS= read -r full; do
+            rel="${full#"${TARGET_HOME}"/}"
+            if [[ -n "$managed_list" ]] && grep -Fxq "$rel" <<< "$managed_list"; then
+                continue
+            fi
+            if (( ! SHOW_ALL )) && [[ "$sub" == ".local/share/flatpak/overrides" ]]; then
+                if [[ "$(grep -v '^[[:space:]]*$' "$full" 2>/dev/null)" == $'[Session Bus Policy]\norg.kde.plasma.browser.integration=talk' ]]; then
+                    continue
+                fi
+            fi
+            report "unmanaged: ~/${rel}"
+        done < <(find "$dir" -maxdepth 2 \( -type f -o -type l \) 2>/dev/null | sort)
+    done
+
+    while IFS= read -r p; do
+        base="$(basename "$p")"
+        if is_managed_prefix "$base"; then
+            continue
+        fi
+        if (( ! SHOW_ALL )) && matches_ignore_file "$HOME_IGNORE" "$base" "home"; then
+            continue
+        fi
+        report "home-top: ~/${base}"
+    done < <(find "$TARGET_HOME" -mindepth 1 -maxdepth 1 2>/dev/null | sort)
+
+    if [[ -d "${TARGET_HOME}/.config" ]]; then
+        while IFS= read -r p; do
+            base="$(basename "$p")"
+            if is_managed_prefix ".config/${base}"; then
+                continue
+            fi
+            if (( ! SHOW_ALL )) && matches_ignore_file "$HOME_IGNORE" "$base" "config"; then
+                continue
+            fi
+            report "config-top: ~/.config/${base}"
+        done < <(find "${TARGET_HOME}/.config" -mindepth 1 -maxdepth 1 2>/dev/null | sort)
+    fi
+else
+    printf '  (skipped: %s missing)\n' "$TARGET_HOME"
+fi
+
+echo
+if (( DRIFT )); then
+    echo "scorpio-drift: undeclared entries found."
+    exit 1
+else
+    echo "scorpio-drift: clean."
+    exit 0
+fi

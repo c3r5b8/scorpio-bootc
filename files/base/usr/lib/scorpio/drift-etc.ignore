@@ -1,0 +1,23 @@
+# Extended regexes matched against paths relative to /etc (from `ostree admin config-diff`).
+# Normal machine-local state is ignored unless `scorpio-drift --all` is passed.
+^(passwd|group|shadow|gshadow|subuid|subgid)-?$
+^machine-id$
+^hostname$
+^adjtime$
+^localtime$
+^ld\.so\.cache$
+^resolv\.conf$
+^ssh/ssh_host_
+^NetworkManager/system-connections/
+^selinux/targeted/
+^lvm/
+^udev/hwdb\.bin$
+^\.updated$
+^fstab$
+^cups/subscriptions\.conf(\.O)?$
+^foomatic/hashes\.d/
+^modprobe\.d/tuned\.conf$
+^pki/ca-trust/extracted/
+^polkit-1/rules\.d$
+^tuned/(active_profile|bootcmdline|ppd_base_profile|profile_mode)$
+^\.rpm-ostree-shadow-mode-fixed2\.stamp$
