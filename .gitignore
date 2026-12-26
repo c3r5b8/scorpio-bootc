@@ -1,0 +1,6 @@
+.local-registry/
+/tmp-vm/
+*.qcow2
+*.raw
+*.iso
+__pycache__/
