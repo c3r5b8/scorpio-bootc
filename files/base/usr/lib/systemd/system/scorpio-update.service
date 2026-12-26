@@ -1,0 +1,8 @@
+[Unit]
+Description=Stage bootc OS update (no automatic reboot)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/scorpio/scorpio-update

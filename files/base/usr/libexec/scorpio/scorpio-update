@@ -1,0 +1,14 @@
+#!/usr/bin/bash
+set -euo pipefail
+
+timeout=43200
+while ! systemd-ac-power >/dev/null 2>&1; do
+    sleep 30
+    timeout=$((timeout - 30))
+    if (( timeout <= 0 )); then
+        echo "scorpio-update: timeout waiting for AC power; skipping today"
+        exit 0
+    fi
+done
+
+exec bootc upgrade

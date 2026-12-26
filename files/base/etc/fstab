@@ -1,0 +1,2 @@
+LABEL=scorpio-boot  /boot      ext4   defaults                     1 2
+LABEL=SCORPIO-EFI   /boot/efi  vfat   umask=0077,shortname=winnt   0 2
