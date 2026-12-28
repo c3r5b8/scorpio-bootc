@@ -1,0 +1,33 @@
+name: Promote Staging to Latest
+
+on:
+  push:
+    branches: [main]
+    paths: [latest]
+
+permissions:
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ghcr.io/c3r5b8/scorpio
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s\n' "$GH_TOKEN" | skopeo login "${{ env.REGISTRY }}" -u "${{ github.actor }}" --password-stdin
+
+      - name: Retag reviewed build to latest (zero rebuild)
+        run: |
+          set -euo pipefail
+          DATE="$(tr -d '[:space:]' < latest)"
+          skopeo copy --all \
+            "docker://${IMAGE_PREFIX}-shaula:${DATE}" \
+            "docker://${IMAGE_PREFIX}-shaula:latest"

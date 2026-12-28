@@ -1,0 +1,11 @@
+fedora_bootc_version 45.20261226.0
+fedora_bootc_digest sha256:6c021a651cb357b5869566dee5afe3eb7753b180f6395983294d0f08464eeb4b
+chunkah quay.io/coreos/chunkah:v0.7.1
+kernel-core 7.3.11-300.fc45
+systemd 262.2-1.fc45
+plasma-desktop 6.8.4-2.fc45
+bootc 1.17.1-1.fc45
+podman 5:6.2.1-1.fc45
+chezmoi_modify_manager v3.7.1
+krohnkite 0.9.11.1
+firacode-nerd-font v3.5.1

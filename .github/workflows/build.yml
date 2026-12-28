@@ -1,0 +1,107 @@
+name: Build & Stage Scorpio Images
+
+on:
+  schedule:
+    - cron: '0 0 * * *' # 02:00 Europe/Kyiv (UTC+2)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+  pull-requests: write
+  issues: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ghcr.io/c3r5b8/scorpio
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s\n' "$GH_TOKEN" | sudo podman login "${{ env.REGISTRY }}" -u "${{ github.actor }}" --password-stdin
+
+      - name: Build images and re-chunk with chunkah
+        id: build
+        run: |
+          set -euo pipefail
+          DATE="$(date -u +%Y%m%d)"
+          echo "date=${DATE}" >> "$GITHUB_OUTPUT"
+
+          BASE_REF="quay.io/fedora/fedora-bootc:45"
+          sudo podman pull "$BASE_REF"
+          sudo podman pull quay.io/coreos/chunkah:v0.7.1
+
+          sudo podman build --build-arg BASE_IMAGE="$BASE_REF" --build-arg IMAGE=base --build-arg SCORPIO_HOST=base -t localhost/scorpio-base:latest .
+          sudo podman build --build-arg BASE_IMAGE=localhost/scorpio-base:latest --build-arg IMAGE=desktop --build-arg SCORPIO_HOST=desktop -t localhost/scorpio-desktop:latest .
+          sudo podman build --build-arg BASE_IMAGE=localhost/scorpio-desktop:latest --build-arg IMAGE=shaula --build-arg SCORPIO_HOST=shaula -t localhost/scorpio-shaula:latest .
+
+          mkdir -p manifests
+          sudo podman run --rm --log-driver=none \
+            --mount=type=image,src=localhost/scorpio-shaula:latest,dst=/chunkah \
+            -e CHUNKAH_CONFIG_STR="$(sudo podman inspect localhost/scorpio-shaula:latest)" \
+            quay.io/coreos/chunkah:v0.7.1 build --prune /sysroot/ --max-layers 256 \
+            --label ostree.commit- --label ostree.final-diffid- --label rpmostree.inputhash- \
+            -t localhost/scorpio-shaula:latest | sudo podman load
+          sudo podman run --rm localhost/scorpio-shaula:latest rpm -qa --qf '%{NAME}\t%{EVR}\n' | LC_ALL=C sort > manifests/shaula.txt
+
+          {
+            echo "fedora_bootc_version $(sudo podman inspect "$BASE_REF" --format '{{index .Labels "org.opencontainers.image.version"}}')"
+            echo "fedora_bootc_digest $(sudo podman inspect "$BASE_REF" --format '{{.Digest}}')"
+            echo "chunkah quay.io/coreos/chunkah:v0.7.1"
+            sudo podman run --rm localhost/scorpio-shaula:latest rpm -q --qf '%{NAME} %{EVR}\n' kernel-core systemd plasma-desktop bootc podman
+            sudo podman run --rm localhost/scorpio-shaula:latest cat /usr/share/scorpio/versions 2>/dev/null || true
+          } > manifests/tools.txt
+
+          printf '%s\n' "$DATE" > latest
+
+      - name: Check for changes and diff
+        id: diff
+        run: |
+          set +e
+          bash scripts/diff-manifests.sh origin/main > /tmp/pr-body.md
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          elif [ "$rc" -eq 0 ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            exit "$rc"
+          fi
+
+      - name: Push staging tags to GHCR
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          DATE="${{ steps.build.outputs.date }}"
+          sudo podman push localhost/scorpio-shaula:latest "${IMAGE_PREFIX}-shaula:staging"
+          sudo podman push localhost/scorpio-shaula:latest "${IMAGE_PREFIX}-shaula:${DATE}"
+
+      - name: Open update PR
+        if: steps.diff.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: auto/update-${{ steps.build.outputs.date }}
+          title: "chore: update images ${{ steps.build.outputs.date }}"
+          commit-message: "chore: update manifests for ${{ steps.build.outputs.date }}"
+          body-path: /tmp/pr-body.md
+          add-paths: |
+            manifests/
+            latest
+
+      - name: Open issue on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh issue create \
+            --title "Scorpio build failed ($(date -u +%Y-%m-%d))" \
+            --label bug \
+            --body "Scheduled image build failed. See workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
