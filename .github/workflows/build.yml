@@ -21,6 +21,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Reclaim runner disk space
+        run: bash scripts/runner-storage.sh
+
       - name: Log in to GHCR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -36,11 +39,16 @@ jobs:
 
           BASE_REF="quay.io/fedora/fedora-bootc:45"
           sudo podman pull "$BASE_REF"
+          BASE_VERSION="$(sudo podman inspect "$BASE_REF" --format '{{index .Labels "org.opencontainers.image.version"}}')"
+          BASE_DIGEST="$(sudo podman inspect "$BASE_REF" --format '{{.Digest}}')"
           sudo podman pull quay.io/coreos/chunkah:v0.7.1
 
           sudo podman build --build-arg BASE_IMAGE="$BASE_REF" --build-arg IMAGE=base --build-arg SCORPIO_HOST=base -t localhost/scorpio-base:latest .
           sudo podman build --build-arg BASE_IMAGE=localhost/scorpio-base:latest --build-arg IMAGE=desktop --build-arg SCORPIO_HOST=desktop -t localhost/scorpio-desktop:latest .
           sudo podman build --build-arg BASE_IMAGE=localhost/scorpio-desktop:latest --build-arg IMAGE=shaula --build-arg SCORPIO_HOST=shaula -t localhost/scorpio-shaula:latest .
+
+          sudo podman image prune -f
+          df -h / /mnt 2>/dev/null || df -h /
 
           mkdir -p manifests
           sudo podman run --rm --log-driver=none \
@@ -49,11 +57,16 @@ jobs:
             quay.io/coreos/chunkah:v0.7.1 build --prune /sysroot/ --max-layers 256 \
             --label ostree.commit- --label ostree.final-diffid- --label rpmostree.inputhash- \
             -t localhost/scorpio-shaula:latest | sudo podman load
+
+          sudo podman rmi -f localhost/scorpio-base:latest localhost/scorpio-desktop:latest "$BASE_REF" quay.io/coreos/chunkah:v0.7.1 || true
+          sudo podman image prune -f
+          df -h / /mnt 2>/dev/null || df -h /
+
           sudo podman run --rm localhost/scorpio-shaula:latest rpm -qa --qf '%{NAME}\t%{EVR}\n' | LC_ALL=C sort > manifests/shaula.txt
 
           {
-            echo "fedora_bootc_version $(sudo podman inspect "$BASE_REF" --format '{{index .Labels "org.opencontainers.image.version"}}')"
-            echo "fedora_bootc_digest $(sudo podman inspect "$BASE_REF" --format '{{.Digest}}')"
+            echo "fedora_bootc_version ${BASE_VERSION}"
+            echo "fedora_bootc_digest ${BASE_DIGEST}"
             echo "chunkah quay.io/coreos/chunkah:v0.7.1"
             sudo podman run --rm localhost/scorpio-shaula:latest rpm -q --qf '%{NAME} %{EVR}\n' kernel-core systemd plasma-desktop bootc podman
             sudo podman run --rm localhost/scorpio-shaula:latest cat /usr/share/scorpio/versions 2>/dev/null || true
@@ -81,8 +94,8 @@ jobs:
         run: |
           set -euo pipefail
           DATE="${{ steps.build.outputs.date }}"
-          sudo podman push localhost/scorpio-shaula:latest "${IMAGE_PREFIX}-shaula:staging"
-          sudo podman push localhost/scorpio-shaula:latest "${IMAGE_PREFIX}-shaula:${DATE}"
+          sudo podman push --compression-format=zstd --compression-level=3 --force-compression localhost/scorpio-shaula:latest "${IMAGE_PREFIX}-shaula:staging"
+          sudo podman push --compression-format=zstd --compression-level=3 --force-compression localhost/scorpio-shaula:latest "${IMAGE_PREFIX}-shaula:${DATE}"
 
       - name: Open update PR
         if: steps.diff.outputs.changed == 'true'
